@@ -1,6 +1,6 @@
 # Демонстрация на Ubuntu VM
 
-Проект развёрнут в VirtualBox VM `devops-vm` (Ubuntu), каталог `/home/devops/UniFood-public`. Используется отдельная PostgreSQL и отдельные секреты в `.env` внутри VM. Данные локального Docker на Windows в эту БД не переносятся.
+Проект развёрнут в VirtualBox VM `devops-vm` (Ubuntu). Исходный репозиторий находится в `/home/devops/UniFood-public`, активная проверенная версия — в `~/unifood-releases/<SHA>`. Используется отдельная PostgreSQL и отдельные секреты в `.env` внутри VM. Данные локального Docker на Windows в эту БД не переносятся.
 
 ## Адреса из Windows
 
@@ -11,8 +11,11 @@
 | `http://localhost:8091/api/health` | Проверка backend и PostgreSQL VM |
 | `http://localhost:8080` | Отдельная копия UniFood в Docker Windows |
 | `http://localhost:8090` | Существующий Nginx VM (старые учебные работы) |
+| `http://localhost:9094` | Панель мониторинга и история оповещений |
+| `http://localhost:9090` | Prometheus с историей метрик |
+| `http://localhost:9093` | Alertmanager с текущими оповещениями |
 
-VirtualBox перенаправляет `127.0.0.1:8091` Windows на порт `8080` Ubuntu. Поэтому VM использует файл `compose.vm.yaml`: frontend слушает интерфейсы VM, а backend и PostgreSQL доступны на loopback VM. Проброс VirtualBox привязан к loopback Windows, поэтому сам по себе он не предоставляет доступ из интернета.
+VirtualBox перенаправляет `127.0.0.1:8091` Windows на порт `8080` Ubuntu. Поэтому VM использует файл `compose.vm.yaml`: frontend слушает интерфейсы VM, backend доступен внутри сети Compose, а PostgreSQL — на loopback VM. Проброс VirtualBox привязан к loopback Windows, поэтому сам по себе он не предоставляет доступ из интернета.
 
 В VirtualBox уже настроены правила NAT:
 
@@ -32,12 +35,12 @@ VirtualBox перенаправляет `127.0.0.1:8091` Windows на порт `
 ```bash
 cd ~/UniFood-public
 hostname
-docker compose -f compose.yaml -f compose.vm.yaml ps
+unifood-compose ps
 curl -fsS http://127.0.0.1:8080/api/health
-docker compose -f compose.yaml -f compose.vm.yaml logs --tail 20 backend
+unifood-compose logs --tail 20 backend
 ```
 
-Эти команды показывают сервер Ubuntu, три контейнера и проверку соединения приложения с PostgreSQL. В профиле можно отправить отзыв, а в статистике администратора увидеть отзывы и показатели работы.
+Эти команды показывают сервер Ubuntu, две реплики backend, frontend, PostgreSQL и сервисы мониторинга. В профиле можно отправить отзыв, а в статистике администратора увидеть отзывы и показатели работы.
 
 ## Управление
 
@@ -45,21 +48,21 @@ docker compose -f compose.yaml -f compose.vm.yaml logs --tail 20 backend
 
 ```bash
 # Запустить остановленный проект
-docker compose -f compose.yaml -f compose.vm.yaml up -d --no-build --wait
+unifood-compose up -d --no-build --wait
 
 # Остановить контейнеры с сохранением БД и изображений
-docker compose -f compose.yaml -f compose.vm.yaml stop
+unifood-compose stop
 
 # Ограниченный прогон чтения меню
 python3 scripts/load_smoke.py --url http://127.0.0.1:8080/api/menu/ --requests 50 --workers 5
 
 # Резервная копия PostgreSQL
 mkdir -p ~/unifood-backups
-docker compose -f compose.yaml -f compose.vm.yaml exec -T db pg_dump -U unifood -d unifood -Fc > ~/unifood-backups/unifood.dump
+unifood-compose exec -T db pg_dump -U unifood -d unifood -Fc > ~/unifood-backups/unifood.dump
 ```
 
-Все три сервиса имеют политику `restart: unless-stopped`. Они запускаются после старта Docker в Ubuntu, если перед выключением VM их не остановили вручную. Тома сохраняют данные, а журналы Docker ограничены по размеру.
+Сервисы имеют политику `restart: unless-stopped`. Они запускаются после старта Docker в Ubuntu, если перед выключением VM их не остановили вручную. Тома сохраняют данные, а журналы Docker ограничены по размеру. При длительной остановке проекта остановите также автообновление: `sudo systemctl stop unifood-deploy.timer`; для возобновления — `sudo systemctl start unifood-deploy.timer`.
 
-Для обновления сначала сделайте резервную копию, затем выполните `git pull --ff-only`. В `.env` измените оба SHA-тега образов на один успешный коммит GitHub Actions. Выполните `docker compose -f compose.yaml -f compose.vm.yaml pull` и `docker compose -f compose.yaml -f compose.vm.yaml up -d --no-build --wait`. Предыдущие SHA-теги позволяют вернуть старую сборку. Пока обновление VM запускается вручную; workflow выполняет тесты и доставляет образы в GHCR.
+Обновление выполняется автоматически службой Ubuntu после успешного CI. Она сохраняет резервную копию и проверяет работоспособность перед записью новой активной версии. Команды диагностики, устройство оповещений и проверка масштабирования описаны в [инструкции по эксплуатации](operations-vm.md).
 
 VM — временный локальный сервер: сайт работает, пока запущены ноутбук и Ubuntu. Домен и аренда сервера для этой демонстрации не используются.

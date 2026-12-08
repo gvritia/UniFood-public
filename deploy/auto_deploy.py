@@ -76,6 +76,21 @@ def verify_site():
             raise RuntimeError('Frontend check failed')
 
 
+def activate(release, previous):
+    cmd, env = compose(release), environment(release)
+    try:
+        # Initialize new tables once before starting two replicas.
+        run(cmd + ['run', '--rm', '--no-deps', 'backend', 'python', '-c',
+                   'from app.db import Base, engine; import app.models; Base.metadata.create_all(engine)'], env=env)
+        run(cmd + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180'], env=env)
+        verify_site()
+    except Exception:
+        print('Deployment failed; restoring previous images', flush=True)
+        run(compose(previous) + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180'], env=environment(previous))
+        verify_site()
+        raise
+
+
 def main():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
@@ -118,17 +133,7 @@ def main():
         run(cmd + ['config', '-q'], env=env)
         run(cmd + ['pull', '--quiet'], env=env)
         backup(previous)
-        try:
-            # Initialize new tables once before starting two replicas.
-            run(cmd + ['run', '--rm', '--no-deps', 'backend', 'python', '-c',
-                       'from app.db import Base, engine; import app.models; Base.metadata.create_all(engine)'], env=env)
-            run(cmd + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180'], env=env)
-            verify_site()
-        except Exception:
-            print('Deployment failed; restoring previous images', flush=True)
-            run(compose(previous) + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180'], env=environment(previous))
-            verify_site()
-            raise
+        activate(release, previous)
         release['deployed_at'] = datetime.now(timezone.utc).isoformat()
         persist(release)
         print('Successfully deployed:', sha, flush=True)

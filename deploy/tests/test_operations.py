@@ -15,6 +15,20 @@ def load(name, relative):
 
 
 class OperationsTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'Linux service uses flock')
+    def test_failed_health_check_restores_previous_release(self):
+        deploy = load('deploy_rollback_test', 'auto_deploy.py')
+        previous = {'directory': '/releases/old', 'files': ['compose.yaml'],
+                    'backend_image': 'backend:old', 'frontend_image': 'frontend:old'}
+        latest = {**previous, 'directory': '/releases/new', 'backend_image': 'backend:new'}
+        with patch.object(deploy, 'run') as run, patch.object(deploy, 'verify_site', side_effect=[RuntimeError('unhealthy'), None]):
+            with self.assertRaisesRegex(RuntimeError, 'unhealthy'):
+                deploy.activate(latest, previous)
+        self.assertEqual(len(run.call_args_list), 3)
+        rollback = run.call_args_list[-1]
+        self.assertIn('/releases/old/compose.yaml', rollback.args[0])
+        self.assertEqual(rollback.kwargs['env']['UNIFOOD_BACKEND_IMAGE'], 'backend:old')
+
     def test_alert_history_survives_new_connection(self):
         receiver = load('receiver_test', 'monitoring/receiver.py')
         with tempfile.TemporaryDirectory() as folder, patch.object(receiver, 'DATABASE', Path(folder) / 'alerts.sqlite'):
