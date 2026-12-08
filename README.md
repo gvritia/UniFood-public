@@ -35,6 +35,8 @@ UniFood/
 
 ## 🚀 Запуск через Docker Compose
 
+Для подготовленной Ubuntu VM: [запуск и демонстрация](docs/vm-demo.md). Адрес сайта из Windows — `http://localhost:8091`.
+
 1. Скопируйте `.env.example` в `.env` в корне проекта и замените оба значения на собственные случайные строки. Файл `.env` не отправляется в Git.
 2. Запустите `docker compose up --build -d` из корня проекта.
 3. Откройте фронтенд: http://localhost:8080. Документация API доступна по http://localhost:8001/docs.
