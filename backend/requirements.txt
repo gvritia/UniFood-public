@@ -9,3 +9,4 @@ python-multipart==0.0.31   # Поддержка загрузки файлов и
 email-validator==2.2.0     # Проверка корректности email адресов
 bcrypt==4.0.1              # Совместимость с passlib 1.7.4
 python-dotenv==1.2.2       # Загрузка backend/.env при локальном запуске
+prometheus-client==0.26.0  # Метрики каждого экземпляра backend

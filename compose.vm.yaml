@@ -10,6 +10,13 @@ services:
   backend:
     restart: unless-stopped
     logging: *bounded-logs
+    ports: !reset []
+    environment:
+      METRICS_ENABLED: "true"
+      # Each replica reads fresh menu data; process-local caches cannot invalidate peers.
+      MENU_CACHE_TTL_SECONDS: "0"
+    deploy:
+      replicas: 2
   frontend:
     restart: unless-stopped
     ports: !override

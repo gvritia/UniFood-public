@@ -8,6 +8,7 @@ from collections import OrderedDict
 from threading import RLock
 from time import monotonic
 from typing import Callable, Hashable, TypeVar
+import os
 
 
 T = TypeVar("T")
@@ -40,4 +41,4 @@ class MenuCache:
             self._entries.clear()
 
 
-menu_cache = MenuCache()
+menu_cache = MenuCache(ttl_seconds=int(os.getenv("MENU_CACHE_TTL_SECONDS", "30")))

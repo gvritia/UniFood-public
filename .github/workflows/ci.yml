@@ -54,9 +54,24 @@ jobs:
       - run: npm run build
         working-directory: frontend/unifood-frontend
 
+  operations:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-test-password
+      SECRET_KEY: ci-test-key-with-at-least-thirty-two-bytes
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s deploy/tests -v
+      - run: docker compose -f compose.yaml -f compose.vm.yaml -f compose.monitoring.yaml config -q
+      - run: docker compose -f compose.yaml -f compose.vm.yaml -f compose.monitoring.yaml run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+      - run: docker compose -f compose.yaml -f compose.vm.yaml -f compose.monitoring.yaml run --rm --no-deps --entrypoint amtool alertmanager check-config /etc/alertmanager/alertmanager.yml
+
   images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend]
+    needs: [backend, frontend, operations]
     runs-on: ubuntu-latest
     permissions:
       contents: read

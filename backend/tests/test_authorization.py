@@ -448,6 +448,11 @@ class AuthorizationTests(unittest.TestCase):
 
 
 class MenuCacheTests(unittest.TestCase):
+    def test_disabled_cache_does_not_serve_stale_data(self):
+        cache = MenuCache(ttl_seconds=0)
+        self.assertEqual(cache.get_or_load('menu', lambda: [1]), ((1,), False))
+        self.assertEqual(cache.get_or_load('menu', lambda: [2]), ((2,), False))
+
     def test_ttl_and_size_limit(self):
         cache = MenuCache(ttl_seconds=1, max_entries=1)
         loads = []

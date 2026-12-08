@@ -17,14 +17,20 @@ from app.routers import routers_feedback
 import logging
 import json
 import time
+import os
+import socket
+from prometheus_client import start_http_server
 from uuid import uuid4
 from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
-from app.services.monitoring import request_metrics
+from app.services.monitoring import request_metrics, http_requests, http_duration
 
 # Настройка логгера
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+if os.getenv("METRICS_ENABLED", "false").lower() == "true":
+    # Separate internal port: metrics are never proxied by the public frontend.
+    start_http_server(9000)
 
 # Создаем все таблицы в базе данных
 # В продакшене лучше использовать Alembic для миграций
@@ -95,7 +101,12 @@ class LoggingMiddleware(BaseHTTPMiddleware):
             response = JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера"})
         duration_ms = (time.monotonic() - started) * 1000
         request_metrics.record(response.status_code, duration_ms)
+        route = request.scope.get("route")
+        route_name = getattr(route, "path", "unmatched")
+        http_requests.labels(request.method, route_name, str(response.status_code)).inc()
+        http_duration.labels(request.method, route_name).observe(duration_ms / 1000)
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Backend-Instance"] = socket.gethostname()
         logger.info(json.dumps({
             "request_id": request_id,
             "method": request.method,

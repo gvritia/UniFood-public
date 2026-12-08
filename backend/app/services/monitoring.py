@@ -1,6 +1,10 @@
 from collections import Counter
 from threading import Lock
 from time import monotonic
+from prometheus_client import Counter as PromCounter, Histogram
+
+http_requests = PromCounter("unifood_http_requests_total", "HTTP responses", ["method", "route", "status"])
+http_duration = Histogram("unifood_http_duration_seconds", "HTTP request duration", ["method", "route"])
 
 
 class RequestMetrics:

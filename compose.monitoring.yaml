@@ -1,0 +1,49 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus_data:/prometheus
+    ports: ["0.0.0.0:9090:9090"]
+    mem_limit: 256m
+    logging: &logs
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  blackbox:
+    image: prom/blackbox-exporter:v0.26.0
+    restart: unless-stopped
+    volumes:
+      - ./deploy/monitoring/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    mem_limit: 64m
+    logging: *logs
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports: ["0.0.0.0:9093:9093"]
+    mem_limit: 96m
+    logging: *logs
+  notifications:
+    image: python:3.12-slim
+    restart: unless-stopped
+    command: ["python", "/app/receiver.py"]
+    volumes:
+      - ./deploy/monitoring/receiver.py:/app/receiver.py:ro
+      - notification_data:/data
+    ports: ["0.0.0.0:9094:8085"]
+    mem_limit: 96m
+    logging: *logs
+
+volumes:
+  prometheus_data:
+  alertmanager_data:
+  notification_data:

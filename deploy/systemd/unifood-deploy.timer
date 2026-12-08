@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for successful UniFood releases every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=unifood-deploy.service
+
+[Install]
+WantedBy=timers.target

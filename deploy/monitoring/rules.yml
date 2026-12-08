@@ -1,0 +1,21 @@
+groups:
+  - name: unifood
+    rules:
+      - alert: BackendReplicaMissing
+        expr: sum(up{job="backend"}) < 2 or absent(up{job="backend"})
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "UniFood: работают менее двух реплик backend"
+      - alert: UniFoodUnavailable
+        expr: probe_success{job="frontend-health"} == 0 or up{job="frontend-health"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "UniFood: сайт или PostgreSQL недоступны"
+      - alert: HighServerErrorRate
+        expr: sum(rate(unifood_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(unifood_http_requests_total[5m])), 0.001) > 0.05
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "UniFood: доля ответов 5xx превышает 5%"
