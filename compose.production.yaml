@@ -1,0 +1,19 @@
+services:
+  proxy:
+    image: caddy:2
+    environment:
+      UNIFOOD_DOMAIN: ${UNIFOOD_DOMAIN:?Set a public domain name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_started
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,4 @@
+{$UNIFOOD_DOMAIN} {
+    encode gzip
+    reverse_proxy frontend:80
+}

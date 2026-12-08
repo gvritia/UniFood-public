@@ -16,6 +16,7 @@ services:
       retries: 10
 
   backend:
+    image: ${UNIFOOD_BACKEND_IMAGE:-unifood-backend:local}
     build: ./backend
     environment:
       POSTGRES_DB: unifood
@@ -40,6 +41,7 @@ services:
       start_period: 20s
 
   frontend:
+    image: ${UNIFOOD_FRONTEND_IMAGE:-unifood-frontend:local}
     build: ./frontend/unifood-frontend
     ports:
       - "127.0.0.1:8080:80"
