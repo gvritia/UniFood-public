@@ -38,6 +38,10 @@ const AdminPage = () => {
   const [users, setUsers] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
   const [toast, setToast] = useState({ open: false, message: '', severity: 'success' });
+  const [statusConfirmation, setStatusConfirmation] = useState(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState(null);
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
   // Состояние для диалога меню
   const [menuDialogOpen, setMenuDialogOpen] = useState(false);
@@ -75,14 +79,29 @@ const AdminPage = () => {
     }
   };
 
-  const handleStatusChange = async (orderId, newStatus) => {
+  const handleStatusChange = (order, newStatus) => {
+    if (order.status === newStatus) return;
+    setStatusConfirmation({
+      orderId: order.id,
+      orderNumber: order.order_number,
+      currentStatus: order.status,
+      newStatus
+    });
+  };
+
+  const confirmStatusChange = async () => {
+    if (!statusConfirmation || statusSubmitting) return;
+    setStatusSubmitting(true);
     try {
-      await adminApi.updateOrderStatus(orderId, newStatus);
-      setOrders(orders.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+      const updated = await adminApi.updateOrderStatus(statusConfirmation.orderId, statusConfirmation.newStatus);
+      setOrders(current => current.map(order => order.id === updated.id ? updated : order));
+      setStatusConfirmation(null);
       showToast('Статус заказа обновлен');
     } catch (error) {
       const detail = getApiErrorMessage(error, 'Ошибка при обновлении статуса');
       showToast(detail, 'error');
+    } finally {
+      setStatusSubmitting(false);
     }
   };
 
@@ -123,14 +142,20 @@ const AdminPage = () => {
     }
   };
 
-  const handleDeleteItem = async (id) => {
-    if (!window.confirm('Удалить это блюдо из меню?')) return;
+  const handleDeleteItem = (item) => setDeleteConfirmation(item);
+
+  const confirmDeleteItem = async () => {
+    if (!deleteConfirmation || deleteSubmitting) return;
+    setDeleteSubmitting(true);
     try {
-      await adminApi.deleteMenuItem(id);
-      setMenuItems(menuItems.filter(item => item.id !== id));
+      await adminApi.deleteMenuItem(deleteConfirmation.id);
+      setMenuItems(current => current.filter(item => item.id !== deleteConfirmation.id));
+      setDeleteConfirmation(null);
       showToast('Блюдо удалено');
     } catch (error) {
       showToast(getApiErrorMessage(error, 'Ошибка при удалении'), 'error');
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -312,9 +337,9 @@ const AdminPage = () => {
                                   color={STATUS_LABELS[key].color}
                                   variant={order.status === key ? 'filled' : 'outlined'}
                                   size="small"
-                                  onClick={() => handleStatusChange(order.id, key)}
-                                  clickable
-                                  sx={{ cursor: 'pointer', fontSize: '0.75rem' }}
+                                  onClick={order.status === key ? undefined : () => handleStatusChange(order, key)}
+                                  clickable={order.status !== key}
+                                  sx={{ cursor: order.status === key ? 'default' : 'pointer', fontSize: '0.75rem' }}
                                 />
                               ))
                             )}
@@ -383,7 +408,7 @@ const AdminPage = () => {
                         <IconButton size="small" onClick={() => handleOpenMenuDialog(item)} color="primary">
                           <EditIcon />
                         </IconButton>
-                        <IconButton size="small" onClick={() => handleDeleteItem(item.id)} color="error">
+                        <IconButton size="small" onClick={() => handleDeleteItem(item)} color="error" aria-label={`Удалить ${item.food_name}`}>
                           <DeleteIcon />
                         </IconButton>
                       </TableCell>
@@ -395,6 +420,58 @@ const AdminPage = () => {
           )}
         </Box>
       </Paper>
+
+      <Dialog
+        open={Boolean(statusConfirmation)}
+        onClose={() => { if (!statusSubmitting) setStatusConfirmation(null); }}
+        aria-labelledby="status-confirmation-title"
+        maxWidth="sm"
+        fullWidth
+      >
+        <Box component="form" onSubmit={(event) => { event.preventDefault(); confirmStatusChange(); }}>
+          <DialogTitle id="status-confirmation-title">Подтвердите изменение статуса</DialogTitle>
+          <DialogContent dividers>
+            <Typography>
+              Заказ № {statusConfirmation?.orderNumber}: «{STATUS_LABELS[statusConfirmation?.currentStatus]?.label}» → «{STATUS_LABELS[statusConfirmation?.newStatus]?.label}».
+            </Typography>
+            {(statusConfirmation?.newStatus === 'completed' || statusConfirmation?.newStatus === 'cancelled') && (
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                После подтверждения этот статус нельзя будет изменить.
+                {statusConfirmation.newStatus === 'cancelled' && ' Сумма заказа вернётся на баланс пользователя.'}
+              </Alert>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button type="button" onClick={() => setStatusConfirmation(null)} disabled={statusSubmitting}>Отмена</Button>
+            <Button type="submit" variant="contained" disabled={statusSubmitting}>
+              {statusSubmitting ? 'Сохраняем...' : 'Подтвердить'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteConfirmation)}
+        onClose={() => { if (!deleteSubmitting) setDeleteConfirmation(null); }}
+        aria-labelledby="delete-confirmation-title"
+        maxWidth="sm"
+        fullWidth
+      >
+        <Box component="form" onSubmit={(event) => { event.preventDefault(); confirmDeleteItem(); }}>
+          <DialogTitle id="delete-confirmation-title">Удалить блюдо?</DialogTitle>
+          <DialogContent dividers>
+            <Typography>
+              Удалить «{deleteConfirmation?.food_name}» из меню? Это действие нельзя отменить.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button type="button" onClick={() => setDeleteConfirmation(null)} disabled={deleteSubmitting}>Отмена</Button>
+            <Button type="submit" variant="contained" color="error" disabled={deleteSubmitting}>
+              {deleteSubmitting ? 'Удаляем...' : 'Удалить блюдо'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       {/* Диалог добавления/редактирования меню */}
       <Dialog open={menuDialogOpen} onClose={() => setMenuDialogOpen(false)} maxWidth="sm" fullWidth>
