@@ -27,6 +27,7 @@ from app.models.models_cart import CartItem  # noqa: E402
 from app.models.models_menu import Menu  # noqa: E402
 from app.models.models_order import Order, OrderItem, OrderStatus  # noqa: E402
 from app.models.models_user import User  # noqa: E402
+from app.models.models_feedback import Feedback  # noqa: E402
 from app.routers import routers_menu  # noqa: E402
 from app.services.menu_cache import MenuCache, menu_cache  # noqa: E402
 
@@ -93,6 +94,46 @@ class AuthorizationTests(unittest.TestCase):
             self.client.get("/auth/me", headers={"Authorization": "Bearer invalid"}).status_code,
             401,
         )
+
+    def test_feedback_validation_ownership_and_admin_summary(self):
+        self.assertEqual(self.client.post("/feedback/", json={"rating": 5, "comment": "Хорошо"}).status_code, 401)
+        headers = self.auth(self.alice)
+        for payload in ({"rating": 6, "comment": "Хорошо"}, {"rating": 3, "comment": "   "}):
+            self.assertEqual(self.client.post("/feedback/", json=payload, headers=headers).status_code, 422)
+        created = self.client.post("/feedback/", json={"rating": 5, "comment": "  Вкусный обед  "}, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["comment"], "Вкусный обед")
+        self.assertEqual(len(self.client.get("/feedback/me", headers=headers).json()), 1)
+        self.assertEqual(self.client.get("/feedback/me", headers=self.auth(self.bob)).json(), [])
+        self.assertEqual(self.client.get("/feedback/summary", headers=headers).status_code, 403)
+        summary = self.client.get("/feedback/summary", headers=self.auth(self.admin))
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.json()["count"], 1)
+        self.assertEqual(summary.json()["average_rating"], 5)
+        self.assertEqual(self.db.query(Feedback).count(), 1)
+
+    def test_activity_and_monitoring_require_admin(self):
+        for path in ("/admin/activity", "/admin/monitoring"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+            self.assertEqual(self.client.get(path, headers=self.auth(self.alice)).status_code, 403)
+            self.assertEqual(self.client.get(path, headers=self.auth(self.admin)).status_code, 200)
+
+        dish = Menu(food_name="Analytics meal", price=90, category="Test")
+        self.db.add(dish)
+        self.db.flush()
+        self.db.add_all([
+            Order(user_id=self.alice.id, total_price=180, status=OrderStatus.COMPLETED,
+                  order_number="ANALYTICS-1", items=[OrderItem(menu_item_id=dish.id, quantity=2, price_at_order=90)]),
+            Order(user_id=self.alice.id, total_price=90, status=OrderStatus.CANCELLED,
+                  order_number="ANALYTICS-2", items=[OrderItem(menu_item_id=dish.id, quantity=1, price_at_order=90)]),
+        ])
+        self.db.commit()
+        activity = self.client.get("/admin/activity", headers=self.auth(self.admin)).json()
+        self.assertEqual(activity["active_customers_7d"], 1)
+        self.assertEqual(activity["orders_7d"], 2)
+        self.assertEqual(activity["popular_dishes"], [{"name": "Analytics meal", "quantity": 2}])
+        stats = self.client.get("/admin/stats", headers=self.auth(self.admin)).json()
+        self.assertEqual(stats["total_revenue"], 180)
 
     def test_user_management_requires_admin(self):
         path = f"/users/{self.bob.id}"
@@ -371,12 +412,13 @@ class AuthorizationTests(unittest.TestCase):
     def test_demo_seed_creates_both_roles_and_is_repeatable(self):
         self.assertEqual(
             seed_demo_data(self.db),
-            {"menu": 10, "users": 3, "cart_items": 2, "orders": 5},
+            {"menu": 10, "users": 3, "cart_items": 2, "orders": 5, "feedback": 2},
         )
         self.assertEqual(self.db.query(Menu).count(), 10)
         self.assertEqual(self.db.query(CartItem).count(), 2)
         self.assertEqual(self.db.query(Order).count(), 5)
         self.assertEqual(self.db.query(User).count(), 6)  # three existing fixture users survive
+        self.assertEqual(self.db.query(Feedback).count(), 2)
         self.assertEqual(
             {order.status for order in self.db.query(Order).all()}, set(OrderStatus)
         )
@@ -393,7 +435,7 @@ class AuthorizationTests(unittest.TestCase):
 
         self.assertEqual(
             seed_demo_data(self.db),
-            {"menu": 0, "users": 0, "cart_items": 0, "orders": 0},
+            {"menu": 0, "users": 0, "cart_items": 0, "orders": 0, "feedback": 0},
         )
 
         student = self.db.query(User).filter(User.email == "demo.student@unifood.ru").one()

@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Container, Paper, Typography, TextField, Button, Box, Alert,
-  Divider, InputAdornment, Card, CardContent, Grid, CircularProgress
+  Divider, InputAdornment, Card, CardContent, Grid, CircularProgress, Select, MenuItem
 } from '@mui/material';
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import PersonIcon from '@mui/icons-material/Person';
 import EmailIcon from '@mui/icons-material/Email';
 import { useAuth } from '../contexts/auth-context';
 import { profileApi } from '../api/profile';
+import { feedbackApi } from '../api/feedback';
 import { getApiErrorMessage } from '../api/errors';
 
 const ProfilePage = () => {
@@ -25,6 +26,10 @@ const ProfilePage = () => {
   const [balanceAmount, setBalanceAmount] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
   const [currentBalance, setCurrentBalance] = useState(0);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [feedbackStatus, setFeedbackStatus] = useState({ type: '', text: '' });
+  const [feedbackSending, setFeedbackSending] = useState(false);
 
   // Задача 3: Автозаполнение суммы при переходе с параметром ?missing=X
   useEffect(() => {
@@ -121,6 +126,21 @@ const ProfilePage = () => {
       });
     } finally {
       setBalanceLoading(false);
+    }
+  };
+
+  const submitFeedback = async (event) => {
+    event.preventDefault();
+    setFeedbackSending(true);
+    setFeedbackStatus({ type: '', text: '' });
+    try {
+      await feedbackApi.create(rating, comment);
+      setComment('');
+      setFeedbackStatus({ type: 'success', text: 'Спасибо! Отзыв отправлен.' });
+    } catch (error) {
+      setFeedbackStatus({ type: 'error', text: getApiErrorMessage(error, 'Не удалось отправить отзыв') });
+    } finally {
+      setFeedbackSending(false);
     }
   };
 
@@ -284,6 +304,21 @@ const ProfilePage = () => {
                 </Button>
               ))}
             </Box>
+          </Paper>
+        </Grid>
+        <Grid item xs={12}>
+          <Paper component="form" onSubmit={submitFeedback} sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom>Оценить UniFood</Typography>
+            <Typography color="text.secondary" sx={{ mb: 2 }}>Расскажите, что стоит улучшить в меню или сервисе.</Typography>
+            {feedbackStatus.text && <Alert severity={feedbackStatus.type} sx={{ mb: 2 }}>{feedbackStatus.text}</Alert>}
+            <Select value={rating} onChange={(event) => setRating(Number(event.target.value))} aria-label="Оценка" sx={{ mb: 2, minWidth: 140 }}>
+              {[1, 2, 3, 4, 5].map(value => <MenuItem key={value} value={value}>{value} из 5</MenuItem>)}
+            </Select>
+            <TextField fullWidth multiline rows={3} label="Ваш отзыв" value={comment}
+              onChange={(event) => setComment(event.target.value)} inputProps={{ maxLength: 1000, minLength: 3 }} required />
+            <Button type="submit" variant="contained" disabled={feedbackSending || comment.trim().length < 3} sx={{ mt: 2 }}>
+              {feedbackSending ? 'Отправляем...' : 'Отправить отзыв'}
+            </Button>
           </Paper>
         </Grid>
       </Grid>

@@ -3,19 +3,53 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 import io
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from ..db import get_db
 from ..dependencies import get_current_admin
 from ..schemas.schemas_user import UserResponse
 from ..schemas.schemas_order import OrderResponse, OrderStatusUpdate, OrderStatus
-from ..schemas.schemas_admin import AdminStatsResponse
+from ..schemas.schemas_admin import AdminStatsResponse, ActivityResponse
 from ..crud.crud_order import ORDER_RESPONSE_OPTIONS, update_order_status
-from ..models.models_order import Order
+from ..models.models_order import Order, OrderItem, OrderStatus
+from ..models.models_menu import Menu
+from ..services.monitoring import request_metrics
 from ..models.models_user import User
 from sqlalchemy import func, desc, asc
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+@router.get("/monitoring")
+def get_monitoring(current_admin: UserResponse = Depends(get_current_admin)):
+    return request_metrics.snapshot()
+
+
+@router.get("/activity", response_model=ActivityResponse)
+def get_activity(
+    db: Session = Depends(get_db),
+    current_admin: UserResponse = Depends(get_current_admin),
+):
+    """Aggregated activity from orders; no browsing history or client tracking."""
+    start = datetime.now(timezone.utc) - timedelta(days=7)
+    recent_orders = db.query(Order).filter(Order.created_at >= start)
+    active_customers = db.query(func.count(func.distinct(Order.user_id))).filter(
+        Order.created_at >= start, Order.user_id.is_not(None)
+    ).scalar() or 0
+    daily_rows = db.query(func.date(Order.created_at), func.count(Order.id)).filter(
+        Order.created_at >= start
+    ).group_by(func.date(Order.created_at)).order_by(func.date(Order.created_at)).all()
+    popular_rows = db.query(Menu.food_name, func.sum(OrderItem.quantity)).join(
+        OrderItem, OrderItem.menu_item_id == Menu.id
+    ).join(Order, Order.id == OrderItem.order_id).filter(
+        Order.created_at >= start, Order.status != OrderStatus.CANCELLED
+    ).group_by(Menu.id, Menu.food_name).order_by(func.sum(OrderItem.quantity).desc()).limit(5).all()
+    return {
+        "active_customers_7d": active_customers,
+        "orders_7d": recent_orders.count(),
+        "daily_orders": [{"day": str(day), "count": count} for day, count in daily_rows],
+        "popular_dishes": [{"name": name, "quantity": quantity} for name, quantity in popular_rows],
+    }
 
 
 # ====================== СТАТИСТИКА ======================
@@ -27,12 +61,15 @@ def get_admin_stats(
     """Общая статистика для админ-панели (красиво для защиты курсовой)"""
     total_users = db.query(func.count(User.id)).scalar()
     total_orders = db.query(func.count(Order.id)).scalar()
-    total_revenue = db.query(func.sum(Order.total_price)).scalar() or 0.0
+    total_revenue = db.query(func.sum(Order.total_price)).filter(
+        Order.status != OrderStatus.CANCELLED
+    ).scalar() or 0.0
 
     # Выручка за сегодня
     today = date.today()
     today_revenue = db.query(func.sum(Order.total_price)).filter(
-        func.date(Order.created_at) == today
+        func.date(Order.created_at) == today,
+        Order.status != OrderStatus.CANCELLED,
     ).scalar() or 0.0
 
     # Количество заказов по статусам

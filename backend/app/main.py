@@ -1,5 +1,5 @@
 # точка входа FastAPI
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,8 +13,14 @@ from app.routers import routers_cart
 from app.routers import routers_order
 from app.routers import routers_profile  # Новый роутер профиля
 from app.routers import routers_admin  # Роутер админки
+from app.routers import routers_feedback
 import logging
+import json
+import time
+from uuid import uuid4
+from sqlalchemy import text
 from starlette.middleware.base import BaseHTTPMiddleware
+from app.services.monitoring import request_metrics
 
 # Настройка логгера
 logging.basicConfig(level=logging.INFO)
@@ -80,16 +86,24 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 class LoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        request_id = uuid4().hex
+        started = time.monotonic()
         try:
             response = await call_next(request)
-            logger.info(f"{request.method} {request.url.path} → {response.status_code}")
-            return response
-        except Exception as e:
-            logger.error(f"Error processing {request.method} {request.url}: {e}", exc_info=True)
-            return JSONResponse(
-                status_code=500,
-                content={"detail": "Internal Server Error"}
-            )
+        except Exception:
+            logger.exception("Unhandled request %s", request_id)
+            response = JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера"})
+        duration_ms = (time.monotonic() - started) * 1000
+        request_metrics.record(response.status_code, duration_ms)
+        response.headers["X-Request-ID"] = request_id
+        logger.info(json.dumps({
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": round(duration_ms, 1),
+        }, ensure_ascii=False))
+        return response
 
 # Добавляем middleware
 app.add_middleware(LoggingMiddleware)
@@ -101,6 +115,7 @@ app.include_router(routers_cart.router)
 app.include_router(routers_order.router)
 app.include_router(routers_profile.router)  # Подключаем роутер профиля
 app.include_router(routers_admin.router)  # Подключаем роутер админки
+app.include_router(routers_feedback.router)
 
 # Раздача статики (фото блюд)
 STATIC_DIR = Path(__file__).parent.parent / "static"
@@ -113,4 +128,10 @@ def root():
 
 @app.get("/health")
 def health_check():
-    return {"status": "healthy"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        logger.error("Database health check failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "healthy", "database": "connected"}

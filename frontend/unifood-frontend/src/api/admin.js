@@ -6,6 +6,8 @@ export const adminApi = {
     const response = await api.get('/admin/stats');
     return response.data;
   },
+  getActivity: async () => (await api.get('/admin/activity')).data,
+  getMonitoring: async () => (await api.get('/admin/monitoring')).data,
 
   // Получить список всех заказов
   getOrders: async (params = {}) => {

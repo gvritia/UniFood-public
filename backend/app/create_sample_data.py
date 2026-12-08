@@ -15,6 +15,7 @@ from app.models.models_cart import CartItem
 from app.models.models_menu import Menu
 from app.models.models_order import Order, OrderItem, OrderStatus
 from app.models.models_user import User
+from app.models.models_feedback import Feedback
 from app.schemas.schemas_menu import MenuItemCreate
 from app.services.menu_cache import menu_cache
 
@@ -37,6 +38,11 @@ DEMO_ORDERS = (
      (("Цезарь с курицей", 1), ("Чизкейк", 1))),
     ("DEMO-CANCEL-005", "demo.student2@unifood.ru", OrderStatus.CANCELLED,
      (("Пицца Пепперони", 1),)),
+)
+
+DEMO_FEEDBACK = (
+    ("demo.student@unifood.ru", 5, "Удобно заказывать обед заранее."),
+    ("demo.student2@unifood.ru", 4, "Хотелось бы больше горячих блюд."),
 )
 
 # ==================== ТЕСТОВЫЕ БЛЮДА ====================
@@ -66,7 +72,7 @@ sample_menu_items = [
 
 def seed_demo_data(db: Session, *, reset_demo_passwords: bool = False) -> dict[str, int]:
     """Add missing demo records without deleting or replacing application data."""
-    counts = {"menu": 0, "users": 0, "cart_items": 0, "orders": 0}
+    counts = {"menu": 0, "users": 0, "cart_items": 0, "orders": 0, "feedback": 0}
     try:
         names = [item.food_name for item in sample_menu_items]
         menu_by_name = {
@@ -145,6 +151,15 @@ def seed_demo_data(db: Session, *, reset_demo_passwords: bool = False) -> dict[s
             ))
             counts["orders"] += 1
 
+        for email, rating, comment in DEMO_FEEDBACK:
+            user_id = users_by_email[email].id
+            exists = db.query(Feedback.id).filter(
+                Feedback.user_id == user_id, Feedback.comment == comment
+            ).first()
+            if not exists:
+                db.add(Feedback(user_id=user_id, rating=rating, comment=comment))
+                counts["feedback"] += 1
+
         db.commit()
     except Exception:
         db.rollback()
@@ -159,7 +174,8 @@ def create_sample_data(*, reset_demo_passwords: bool = False) -> dict[str, int]:
     with SessionLocal() as db:
         counts = seed_demo_data(db, reset_demo_passwords=reset_demo_passwords)
     print(f"Добавлено: {counts['menu']} блюд, {counts['users']} пользователей, "
-          f"{counts['cart_items']} позиций корзины, {counts['orders']} заказов.")
+          f"{counts['cart_items']} позиций корзины, {counts['orders']} заказов, "
+          f"{counts['feedback']} отзывов.")
     print("Демонстрационные логины и пароль указаны в README.md.")
     print("Если меню кэшировалось до запуска скрипта, обновите страницу через 30 секунд.")
     return counts

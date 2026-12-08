@@ -18,6 +18,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera';
 import { adminApi } from '../api/admin';
 import { menuApi } from '../api/menu';
+import { feedbackApi } from '../api/feedback';
 import { getApiErrorMessage } from '../api/errors';
 
 const STATUS_LABELS = {
@@ -34,6 +35,9 @@ const AdminPage = () => {
   const [error, setError] = useState(null);
   const [orderSearch, setOrderSearch] = useState('');
   const [stats, setStats] = useState(null);
+  const [activity, setActivity] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [monitoring, setMonitoring] = useState(null);
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
@@ -59,8 +63,13 @@ const AdminPage = () => {
       setLoading(true);
       setError(null);
       if (activeTab === 0) {
-        const data = await adminApi.getStats();
-        setStats(data);
+        const [statsData, activityData, feedbackData, monitoringData] = await Promise.all([
+          adminApi.getStats(), adminApi.getActivity(), feedbackApi.summary(), adminApi.getMonitoring()
+        ]);
+        setStats(statsData);
+        setActivity(activityData);
+        setFeedback(feedbackData);
+        setMonitoring(monitoringData);
       } else if (activeTab === 1) {
         const data = await adminApi.getOrders(orderSearch ? { search: orderSearch } : {});
         setOrders(data);
@@ -276,6 +285,29 @@ const AdminPage = () => {
                   <Typography variant="h4" fontWeight="bold">{stats.total_users}</Typography>
                 </CardContent></Card>
               </Grid>
+              {activity && <Grid item xs={12} md={6}>
+                <Card variant="outlined"><CardContent>
+                  <Typography variant="h6">Активность за 7 дней</Typography>
+                  <Typography>Покупателей: {activity.active_customers_7d}; заказов: {activity.orders_7d}</Typography>
+                  <Typography variant="subtitle2" sx={{ mt: 2 }}>Популярные блюда</Typography>
+                  {activity.popular_dishes.length ? activity.popular_dishes.map(dish =>
+                    <Typography key={dish.name} variant="body2">{dish.name}: {dish.quantity} шт.</Typography>
+                  ) : <Typography variant="body2">Заказов пока нет</Typography>}
+                </CardContent></Card>
+              </Grid>}
+              {feedback && <Grid item xs={12} md={6}>
+                <Card variant="outlined"><CardContent>
+                  <Typography variant="h6">Отзывы</Typography>
+                  <Typography>Всего: {feedback.count}; средняя оценка: {feedback.average_rating ?? '—'} из 5</Typography>
+                  {feedback.recent.map(item => <Box key={item.id} sx={{ mt: 1, borderTop: 1, borderColor: 'divider', pt: 1 }}>
+                    <Typography variant="body2"><strong>{item.rating}/5</strong> · {new Date(item.created_at).toLocaleDateString('ru-RU')}</Typography>
+                    <Typography variant="body2">{item.comment}</Typography>
+                  </Box>)}
+                </CardContent></Card>
+              </Grid>}
+              {monitoring && <Grid item xs={12}>
+                <Alert severity="info">Сервер: {monitoring.requests_total} запросов с запуска, среднее время {monitoring.average_duration_ms} мс, ответы 5xx: {monitoring.responses_by_class['5xx'] || 0}.</Alert>
+              </Grid>}
             </Grid>
           )}
 
